@@ -1,0 +1,107 @@
+diff --git a/inject/inject.vala b/inject/inject.vala
+index f38e13b..1a55a1c 100644
+--- a/inject/inject.vala
++++ b/inject/inject.vala
+@@ -522,7 +522,11 @@ namespace Frida.Inject {
+ 				} else {
+ 					source = script_source;
+ 
++#if HAVE_I386
++					options.name = "script";
++#else
+ 					options.name = "frida";
++#endif
+ 				}
+ 
+ 				options.runtime = script_runtime;
+diff --git a/lib/agent/agent.vala b/lib/agent/agent.vala
+index 0883369..02c9423 100644
+--- a/lib/agent/agent.vala
++++ b/lib/agent/agent.vala
+@@ -1409,7 +1409,11 @@ namespace Frida.Agent {
+ 
+ 				emulated_bridge_state = new BridgeState (parameters.str);
+ 
++#if HAVE_I386
++				emulated_worker = new Thread<void> ("g-emu", run_emulated_agent);
++#else
+ 				emulated_worker = new Thread<void> ("frida-agent-emulated", run_emulated_agent);
++#endif
+ 
+ 				var connection = yield new DBusConnection (stream, ServerGuid.HOST_SESSION_SERVICE,
+ 					AUTHENTICATION_SERVER | AUTHENTICATION_ALLOW_ANONYMOUS, null, cancellable);
+diff --git a/lib/base/socket.vala b/lib/base/socket.vala
+index d3cc48f..0155b49 100644
+--- a/lib/base/socket.vala
++++ b/lib/base/socket.vala
+@@ -1,6 +1,11 @@
+ namespace Frida {
++#if HAVE_I386
++	public const uint16 DEFAULT_CONTROL_PORT = 27049;
++	public const uint16 DEFAULT_CLUSTER_PORT = 27059;
++#else
+ 	public const uint16 DEFAULT_CONTROL_PORT = 27042;
+ 	public const uint16 DEFAULT_CLUSTER_PORT = 27052;
++#endif
+ 
+ 	public SocketConnectable parse_control_address (string? address, uint16 port = 0) throws Error {
+ 		return parse_socket_address (address, port, "127.0.0.1", DEFAULT_CONTROL_PORT);
+diff --git a/lib/gadget/gadget-glue.c b/lib/gadget/gadget-glue.c
+index bc340c4..b3dec0b 100644
+--- a/lib/gadget/gadget-glue.c
++++ b/lib/gadget/gadget-glue.c
+@@ -112,7 +112,13 @@ frida_gadget_environment_init (void)
+ 
+   worker_context = g_main_context_ref (g_main_context_default ());
+   worker_loop = g_main_loop_new (worker_context, FALSE);
+-  worker_thread = g_thread_new ("frida-gadget", run_worker_loop, NULL);
++  worker_thread = g_thread_new (
++#if defined (HAVE_I386)
++      "g-worker",
++#else
++      "frida-gadget",
++#endif
++      run_worker_loop, NULL);
+ }
+ 
+ void
+diff --git a/lib/gadget/gadget.vala b/lib/gadget/gadget.vala
+index 230284c..9977954 100644
+--- a/lib/gadget/gadget.vala
++++ b/lib/gadget/gadget.vala
+@@ -580,7 +580,11 @@ namespace Frida.Gadget {
+ 				var inet_address = listen_address as InetSocketAddress;
+ 				if (inet_address != null) {
+ 					uint16 listen_port = inet_address.get_port ();
++#if HAVE_I386
++					Environment.set_thread_name ("g-tcp-%u".printf (listen_port));
++#else
+ 					Environment.set_thread_name ("frida-gadget-tcp-%u".printf (listen_port));
++#endif
+ 					if (request != null) {
+ 						request.set_value (listen_port);
+ 					} else {
+@@ -591,7 +595,11 @@ namespace Frida.Gadget {
+ 				} else {
+ #if !WINDOWS
+ 					var unix_address = (UnixSocketAddress) listen_address;
++#if HAVE_I386
++					Environment.set_thread_name ("g-unix");
++#else
+ 					Environment.set_thread_name ("frida-gadget-unix");
++#endif
+ 					if (request != null) {
+ 						request.set_value (0);
+ 					} else {
+diff --git a/meson.build b/meson.build
+index bc5b560..b68dfd7 100644
+--- a/meson.build
++++ b/meson.build
+@@ -280,6 +280,7 @@ cpu_defines = [
+ foreach d : cpu_defines
+   if d.get(0) == host_arch
+     cdata.set(d.get(1), 1)
++    vala_flags += '--define=' + d.get(1)
+   endif
+ endforeach
+ 
